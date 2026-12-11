@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from src.config import MODEL_NAME
@@ -48,5 +48,7 @@ def health() -> dict:
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest) -> ChatResponse:
+    if _generator is None:
+        raise HTTPException(status_code=503, detail="Model not loaded yet")
     result = _generator.generate(req.message, max_new_tokens=req.max_new_tokens)
     return ChatResponse(answer=result.text, new_tokens=result.new_tokens, latency_s=result.latency_s)
