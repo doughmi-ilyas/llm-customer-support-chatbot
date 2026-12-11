@@ -78,6 +78,8 @@ Run the tests:
 pytest
 ```
 
+The tests use a stubbed model, so they run without torch or a GPU. GitHub Actions runs them and a secret scan on every push and pull request.
+
 Rebuild the cleaned dataset and splits from the raw files:
 
 ```bash
