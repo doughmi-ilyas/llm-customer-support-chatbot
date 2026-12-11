@@ -46,11 +46,12 @@ notebooks run without downloading anything.
 │   ├── config.py           # env-driven paths, model and prompt settings
 │   ├── data/               # cleaning, normalization, stratified splitting
 │   ├── evaluation/         # exact match, token F1, BLEU, ROUGE, BERTScore
-│   ├── inference/          # chat prompt + generation wrapper
+│   ├── inference/          # chat prompt + generation wrapper, vLLM client
 │   ├── api/                # FastAPI service (/health, /chat)
 │   └── training/           # LoRA / QLoRA fine-tuning (train_qlora.py)
 ├── scripts/
 │   ├── generate_base_predictions.py
+│   ├── serve_vllm.sh       # vLLM: base model + LoRA + QLoRA adapters
 │   ├── evaluate_adapters.py  # base vs LoRA vs QLoRA: BLEU, ROUGE, BERTScore
 │   └── vast_onstart.sh     # Vast.ai GPU setup: train LoRA + QLoRA, then serve
 ├── tests/                  # pytest suite (metrics, text cleaning, API)
@@ -206,13 +207,33 @@ pip install -r requirements-app.txt
 streamlit run app/streamlit_app.py   # http://localhost:8501, API_URL defaults to http://localhost:8000
 ```
 
-The sidebar shows API status, a max-token slider and example questions. Each answer
-shows the number of generated tokens and the latency.
+The sidebar shows server status, a max-token slider and example questions. Each answer
+shows the number of generated tokens and the latency. Pick the backend in the sidebar:
+**FastAPI** (one adapter) or **vLLM** (choose base, `lora` or `qlora` per question to
+compare them side by side).
+
+### vLLM serving
+
+[vLLM](https://docs.vllm.ai) serves the base model once and both adapters on top of it
+through an OpenAI-compatible API (continuous batching, much higher throughput than
+the plain `transformers` server):
+
+```bash
+pip install -r requirements-vllm.txt     # needs a CUDA GPU (Linux)
+scripts/serve_vllm.sh                    # http://localhost:8001/v1
+curl localhost:8001/v1/chat/completions -H "Content-Type: application/json" \
+  -d '{"model": "qlora", "messages": [{"role": "user", "content": "Where is my order?"}]}'
+```
+
+`model` is `lora`, `qlora`, or `Qwen/Qwen2.5-1.5B-Instruct` for the base model.
+`LORA` / `QLORA` env vars point to other adapters (local path or Hugging Face repo id).
+`src/inference/vllm_client.py` is a small Python client used by the Streamlit UI.
 
 ### Docker
 
 ```bash
-docker compose up --build   # API on :8000, UI on :8501, needs the NVIDIA Container Toolkit
+docker compose up --build                  # API on :8000, UI on :8501, needs the NVIDIA Container Toolkit
+docker compose --profile vllm up --build   # also starts vLLM on :8001
 ```
 
 The API image serves the published QLoRA adapter from Hugging Face by default; set
@@ -280,7 +301,7 @@ All paths and model settings come from `src/config.py`, optionally overridden th
 - [ ] Run the evaluation and publish the numbers
 - [x] FastAPI service (`src/api`)
 - [x] Streamlit demo UI (`app`)
-- [ ] vLLM serving
+- [x] vLLM serving (base + both adapters)
 - [x] Docker images and compose file
 
 ## License
