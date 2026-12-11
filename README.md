@@ -45,17 +45,18 @@ notebooks run without downloading anything.
 ├── src/
 │   ├── config.py           # env-driven paths, model and prompt settings
 │   ├── data/               # cleaning, normalization, stratified splitting
-│   ├── evaluation/         # exact match and token F1 metrics
+│   ├── evaluation/         # exact match, token F1, BLEU, ROUGE, BERTScore
 │   ├── inference/          # chat prompt + generation wrapper
 │   ├── api/                # FastAPI service (/health, /chat)
 │   └── training/           # LoRA / QLoRA fine-tuning (train_qlora.py)
 ├── scripts/
 │   ├── generate_base_predictions.py
+│   ├── evaluate_adapters.py  # base vs LoRA vs QLoRA: BLEU, ROUGE, BERTScore
 │   └── vast_onstart.sh     # Vast.ai GPU setup: train LoRA + QLoRA, then serve
-├── tests/                  # pytest suite
-├── app/                    # (planned) demo UI
-├── configs/                # (planned) training configs
-├── docker/                 # (planned) container setup
+├── tests/                  # pytest suite (metrics, text cleaning, API)
+├── app/                    # Streamlit demo UI
+├── docker/                 # Dockerfiles for the API and the UI
+├── docker-compose.yml      # API + UI in one command
 └── models/                 # LoRA / QLoRA adapters (weights git-ignored)
 ```
 
@@ -196,6 +197,28 @@ ADAPTER_PATH=models/qlora/qwen2.5-1.5b-support uvicorn src.api.server:app --host
 curl -X POST localhost:8000/chat -H "Content-Type: application/json" -d '{"message": "Where is my order?"}'
 ```
 
+### Demo UI (Streamlit)
+
+Start the API, then the UI:
+
+```bash
+pip install -r requirements-app.txt
+streamlit run app/streamlit_app.py   # http://localhost:8501, API_URL defaults to http://localhost:8000
+```
+
+The sidebar shows API status, a max-token slider and example questions. Each answer
+shows the number of generated tokens and the latency.
+
+### Docker
+
+```bash
+docker compose up --build   # API on :8000, UI on :8501, needs the NVIDIA Container Toolkit
+```
+
+The API image serves the published QLoRA adapter from Hugging Face by default; set
+`ADAPTER_PATH` (a local path or a repo id) to serve another one. `ADAPTER_PATH` is
+also accepted by `uvicorn src.api.server:app` outside Docker.
+
 ### Training on Vast.ai
 
 `scripts/vast_onstart.sh` is the on-start script for a Vast.ai instance
@@ -216,9 +239,21 @@ port 8000.
 ## Evaluation
 
 `src/evaluation/metrics.py` provides exact match and token-level F1 against the
-reference answers. These are cheap proxies for regression tracking, not a substitute
-for human review: support answers can be correct while wording differs, and token
-overlap rewards copying the reference style.
+reference answers, and `src/evaluation/text_metrics.py` adds corpus BLEU, ROUGE-1/2/L
+and BERTScore. These are proxies, not a substitute for human review: support answers
+can be correct while wording differs, and overlap metrics reward copying the
+reference style.
+
+Compare the base model with both adapters on test conversations (GPU recommended):
+
+```bash
+pip install -r requirements.txt -r requirements-train.txt -r requirements-eval.txt
+python scripts/evaluate_adapters.py --num-examples 200
+```
+
+It writes `results/adapter_comparison.json` (metrics and latency per model),
+`results/adapter_predictions.csv` (answers side by side) and `results/human_review.csv`
+(a blank 1-5 rating sheet for manual review).
 
 ## Configuration
 
@@ -241,10 +276,12 @@ All paths and model settings come from `src/config.py`, optionally overridden th
 - [x] LoRA / QLoRA fine-tuning pipeline (`src/training`)
 - [x] LoRA adapter trained for 10 epochs and published on Hugging Face
 - [x] QLoRA adapter trained for 10 epochs, published and compared with LoRA
-- [ ] Adapter evaluation against the base model (BLEU, ROUGE, BERTScore, human review)
+- [x] Evaluation tooling: base vs LoRA vs QLoRA (BLEU, ROUGE, BERTScore, human review sheet)
+- [ ] Run the evaluation and publish the numbers
 - [x] FastAPI service (`src/api`)
-- [ ] vLLM serving and Streamlit demo UI (`app`)
-- [ ] Docker image and deployment docs
+- [x] Streamlit demo UI (`app`)
+- [ ] vLLM serving
+- [x] Docker images and compose file
 
 ## License
 
