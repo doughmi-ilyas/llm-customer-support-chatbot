@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment
+.env
+
+# Generated artifacts
+results/
+models/**/*.safetensors
+models/**/*.pt
+models/**/*.ckpt
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
