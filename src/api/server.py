@@ -33,7 +33,7 @@ def load_model() -> None:
     global _generator
     _generator = SupportGenerator.from_pretrained(os.getenv("MODEL_NAME", MODEL_NAME))
     adapter = os.getenv("ADAPTER_PATH")
-    if adapter and os.path.isdir(adapter):
+    if adapter:  # local directory or Hugging Face repo id
         from peft import PeftModel
 
         _generator.model = PeftModel.from_pretrained(_generator.model, adapter).merge_and_unload()
