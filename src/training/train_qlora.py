@@ -122,7 +122,11 @@ def main() -> None:
         model = AutoModelForCausalLM.from_pretrained(
             args.model_name, quantization_config=bnb, device_map="auto", torch_dtype=torch.bfloat16
         )
-        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+        model = prepare_model_for_kbit_training(
+            model,
+            use_gradient_checkpointing=True,
+            gradient_checkpointing_kwargs={"use_reentrant": False},
+        )
     model = get_peft_model(
         model,
         LoraConfig(
@@ -154,6 +158,7 @@ def main() -> None:
         save_total_limit=2,
         load_best_model_at_end=True,
         gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
         optim="adamw_torch" if args.no_4bit else "paged_adamw_8bit",
         group_by_length=True,
         report_to="none",

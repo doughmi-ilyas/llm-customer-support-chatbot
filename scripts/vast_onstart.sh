@@ -12,6 +12,8 @@ cd llm-customer-support-chatbot
 git pull --ff-only || true
 
 pip install -q -r requirements.txt -r requirements-train.txt 2>&1 | tail -5
+# pip may upgrade torch; the image's torchvision then breaks transformers imports (unused here)
+pip uninstall -y -q torchvision torchaudio || true
 
 EPOCHS="${EPOCHS:-10}"
 LORA=models/lora/qwen2.5-1.5b-support
