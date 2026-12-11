@@ -1,0 +1,20 @@
+# Core data handling
+pandas>=2.2
+numpy>=1.26
+scikit-learn>=1.5
+datasets>=3.0
+
+# Model training and inference
+torch>=2.4
+transformers>=4.46
+accelerate>=1.0
+
+# Notebooks and visualisation
+jupyterlab>=4.2
+matplotlib>=3.8
+seaborn>=0.13
+nltk>=3.9
+
+# Configuration and tooling
+python-dotenv>=1.0
+pytest>=8.0
