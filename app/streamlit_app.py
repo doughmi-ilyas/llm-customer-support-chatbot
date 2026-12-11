@@ -1,11 +1,30 @@
+"""Streamlit demo UI for the fine-tuned customer support assistant.
+
+Two backends:
+  * FastAPI service (`src/api/server.py`, one adapter merged into the model)
+  * vLLM server (`scripts/serve_vllm.sh`, base model + LoRA/QLoRA adapters to compare)
+
+Run:
+    streamlit run app/streamlit_app.py
+Env: API_URL (default http://localhost:8000), VLLM_URL (default http://localhost:8001)
+"""
+
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import requests
 import streamlit as st
 
+from src.inference import vllm_client
+
 DEFAULT_API_URL = os.getenv("API_URL", "http://localhost:8000")
+DEFAULT_VLLM_URL = os.getenv("VLLM_URL", "http://localhost:8001")
+FASTAPI, VLLM = "FastAPI", "vLLM"
 EXAMPLES = [
     "How can I get a refund for my order?",
     "Where is my order?",
@@ -38,12 +57,22 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Settings")
-        base_url = st.text_input("API URL", DEFAULT_API_URL).rstrip("/")
-        max_new_tokens = st.slider("Max new tokens", 32, 512, 256, step=32)
-        if api_health(base_url):
-            st.success("API ready, model loaded")
+        backend = st.radio("Backend", [FASTAPI, VLLM], horizontal=True)
+        model_id = None
+        if backend == FASTAPI:
+            base_url = st.text_input("API URL", DEFAULT_API_URL).rstrip("/")
+            ready = api_health(base_url)
         else:
-            st.error("API unreachable or model not loaded")
+            base_url = st.text_input("vLLM URL", DEFAULT_VLLM_URL).rstrip("/")
+            models = vllm_client.list_models(base_url)
+            ready = bool(models)
+            if ready:
+                model_id = st.selectbox("Model / adapter", models)
+        max_new_tokens = st.slider("Max new tokens", 32, 512, 256, step=32)
+        if ready:
+            st.success("Server ready")
+        else:
+            st.error("Server unreachable or model not loaded")
         st.header("Try an example")
         example = next((e for e in EXAMPLES if st.button(e)), None)
         if st.button("Clear conversation"):
@@ -66,11 +95,20 @@ def main() -> None:
     with st.chat_message("assistant"):
         try:
             with st.spinner("Generating..."):
-                result = ask(base_url, prompt, max_new_tokens)
-            meta = f"{result['new_tokens']} tokens in {result['latency_s']:.1f}s"
-            st.markdown(result["answer"])
+                if backend == FASTAPI:
+                    result = ask(base_url, prompt, max_new_tokens)
+                    answer, tokens, latency = result["answer"], result["new_tokens"], result["latency_s"]
+                    label = ""
+                elif model_id:
+                    reply = vllm_client.chat(base_url, model_id, prompt, max_new_tokens)
+                    answer, tokens, latency = reply.text, reply.new_tokens, reply.latency_s
+                    label = f" ({model_id})"
+                else:
+                    raise requests.RequestException("no model available on the vLLM server")
+            meta = f"{tokens} tokens in {latency:.1f}s{label}"
+            st.markdown(answer)
             st.caption(meta)
-            history.append({"role": "assistant", "content": result["answer"], "meta": meta})
+            history.append({"role": "assistant", "content": answer, "meta": meta})
         except requests.RequestException as error:
             st.error(f"Request failed: {error}")
 
