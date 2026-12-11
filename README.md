@@ -4,8 +4,10 @@ Fine-tuning and evaluation workspace for a customer-support assistant built on
 [Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct) and the
 [BiTexT customer support dataset](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset).
 
-The project starts with data exploration, cleaning and tokenization, then compares
-the base model against a fine-tuned adapter on held-out conversations.
+The project starts with data exploration, cleaning and tokenization, then fine-tunes
+the model with LoRA and QLoRA and compares them against the base model.
+
+🤗 **Fine-tuned LoRA adapter:** [doughmi-ilyas/qwen2.5-1.5b-customer-support-lora](https://huggingface.co/doughmi-ilyas/qwen2.5-1.5b-customer-support-lora)
 
 ## Dataset
 
@@ -43,15 +45,16 @@ notebooks run without downloading anything.
 │   ├── data/               # cleaning, normalization, stratified splitting
 │   ├── evaluation/         # exact match and token F1 metrics
 │   ├── inference/          # chat prompt + generation wrapper
-│   ├── api/                # (planned) serving layer
-│   └── training/           # (planned) LoRA / QLoRA fine-tuning
+│   ├── api/                # FastAPI service (/health, /chat)
+│   └── training/           # LoRA / QLoRA fine-tuning (train_qlora.py)
 ├── scripts/
-│   └── generate_base_predictions.py
+│   ├── generate_base_predictions.py
+│   └── vast_onstart.sh     # Vast.ai GPU setup: train LoRA + QLoRA, then serve
 ├── tests/                  # pytest suite
 ├── app/                    # (planned) demo UI
 ├── configs/                # (planned) training configs
 ├── docker/                 # (planned) container setup
-└── models/                 # (planned) LoRA / QLoRA adapters
+└── models/                 # LoRA / QLoRA adapters (weights git-ignored)
 ```
 
 ## Quick start
@@ -85,6 +88,93 @@ python scripts/generate_base_predictions.py --num-examples 50
 ```
 
 Predictions and latency numbers are written to `results/` (git-ignored).
+
+## Fine-tuning
+
+`src/training/train_qlora.py` fine-tunes Qwen2.5-1.5B-Instruct with PEFT. The same
+script runs both methods:
+
+```bash
+pip install -r requirements.txt -r requirements-train.txt
+
+# LoRA: bf16 base model + LoRA adapters
+python -m src.training.train_qlora --no-4bit --epochs 10 --output-dir models/lora/qwen2.5-1.5b-support
+
+# QLoRA: 4-bit NF4 base model (double quantization, bf16 compute) + LoRA adapters
+python -m src.training.train_qlora --epochs 10 --output-dir models/qlora/qwen2.5-1.5b-support
+```
+
+The loss is computed on assistant tokens only (system and user turns are masked).
+Validation loss is evaluated every 200 steps on 500 validation conversations and the
+best checkpoint is kept at the end. Each run writes `train_metrics.json` (training
+time, peak GPU memory, full loss history) next to the adapter.
+
+| Hyperparameter | Value |
+| --- | --- |
+| LoRA rank / alpha / dropout | 16 / 32 / 0.05 |
+| Target modules | q, k, v, o, gate, up, down projections |
+| Trainable parameters | 18.5M (1.18% of 1.56B) |
+| Epochs | 10 (12,140 steps) |
+| Effective batch size | 16 (8 × 2 gradient accumulation) |
+| Learning rate | 2e-4, cosine schedule, 3% warmup |
+| Max sequence length | 512 |
+| Optimizer | AdamW (LoRA) / paged AdamW 8-bit (QLoRA) |
+
+### LoRA results
+
+Trained on 1× RTX 4090 (24 GB) rented on Vast.ai.
+
+| Metric | LoRA |
+| --- | --- |
+| Training time (10 epochs) | 1 h 39 min |
+| Peak GPU memory | 10.3 GB |
+| Best validation loss | **0.597** (epoch 3, step 3,600) |
+| Final training loss | 0.125 |
+
+| Epoch | 1 | 2 | **3** | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Train loss | 0.733 | 0.589 | **0.534** | 0.484 | 0.425 | 0.356 | 0.285 | 0.223 | 0.182 |
+| Validation loss | 0.658 | 0.600 | **0.597** | 0.611 | 0.621 | 0.678 | 0.777 | 0.921 | 1.044 |
+
+Validation loss is lowest around epoch 3, then rises while the training loss keeps
+falling: the model overfits the highly templated Bitext answers after 2–3 epochs.
+The published adapter is the best checkpoint (epoch 3), not the last epoch.
+
+### QLoRA results
+
+🚧 Training in progress. Results (time, memory, validation loss) will be added here and
+compared with LoRA.
+
+### Use the model
+
+```python
+from peft import AutoPeftModelForCausalLM
+from transformers import AutoTokenizer
+
+repo = "doughmi-ilyas/qwen2.5-1.5b-customer-support-lora"
+model = AutoPeftModelForCausalLM.from_pretrained(repo, torch_dtype="auto", device_map="auto")
+tokenizer = AutoTokenizer.from_pretrained(repo)
+
+messages = [{"role": "user", "content": "How can I get a refund for my order?"}]
+ids = tokenizer.apply_chat_template(messages, add_generation_prompt=True, return_tensors="pt").to(model.device)
+out = model.generate(ids, max_new_tokens=256)
+print(tokenizer.decode(out[0][ids.shape[-1]:], skip_special_tokens=True))
+```
+
+Serve it locally as an API:
+
+```bash
+ADAPTER_PATH=models/lora/qwen2.5-1.5b-support uvicorn src.api.server:app --host 0.0.0.0 --port 8000
+curl -X POST localhost:8000/chat -H "Content-Type: application/json" -d '{"message": "Where is my order?"}'
+```
+
+### Training on Vast.ai
+
+`scripts/vast_onstart.sh` is the on-start script for a Vast.ai instance
+(image `pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel`, port `8000` exposed). It clones
+this repo, trains LoRA then QLoRA (`EPOCHS`, default 10), skips adapters that are
+already trained, resumes from checkpoints after a restart, and starts the API on
+port 8000.
 
 ## Notebooks
 
@@ -120,9 +210,12 @@ All paths and model settings come from `src/config.py`, optionally overridden th
 
 - [x] Data exploration, cleaning and stratified splits
 - [x] Base-model baseline and generation utilities
-- [ ] QLoRA fine-tuning pipeline (`src/training`, `models/qlora`)
-- [ ] Adapter evaluation against the base model
-- [ ] FastAPI service (`src/api`) and demo UI (`app`)
+- [x] LoRA / QLoRA fine-tuning pipeline (`src/training`)
+- [x] LoRA adapter trained for 10 epochs and published on Hugging Face
+- [ ] QLoRA adapter (training in progress)
+- [ ] Adapter evaluation against the base model (BLEU, ROUGE, BERTScore, human review)
+- [x] FastAPI service (`src/api`)
+- [ ] vLLM serving and Streamlit demo UI (`app`)
 - [ ] Docker image and deployment docs
 
 ## License
