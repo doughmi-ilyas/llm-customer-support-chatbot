@@ -1,0 +1,5 @@
+peft>=0.13,<1
+bitsandbytes>=0.44
+transformers>=4.46,<5
+fastapi>=0.115
+uvicorn>=0.30
