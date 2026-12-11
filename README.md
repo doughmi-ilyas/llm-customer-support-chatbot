@@ -7,7 +7,9 @@ Fine-tuning and evaluation workspace for a customer-support assistant built on
 The project starts with data exploration, cleaning and tokenization, then fine-tunes
 the model with LoRA and QLoRA and compares them against the base model.
 
-🤗 **Fine-tuned LoRA adapter:** [doughmi-ilyas/qwen2.5-1.5b-customer-support-lora](https://huggingface.co/doughmi-ilyas/qwen2.5-1.5b-customer-support-lora)
+🤗 **Fine-tuned models on Hugging Face:**
+[LoRA adapter](https://huggingface.co/doughmi-ilyas/qwen2.5-1.5b-customer-support-lora) ·
+[QLoRA adapter (4-bit)](https://huggingface.co/doughmi-ilyas/qwen2.5-1.5b-customer-support-qlora)
 
 ## Dataset
 
@@ -142,8 +144,34 @@ The published adapter is the best checkpoint (epoch 3), not the last epoch.
 
 ### QLoRA results
 
-🚧 Training in progress. Results (time, memory, validation loss) will be added here and
-compared with LoRA.
+Same data, hyperparameters, seed and GPU as LoRA; the frozen base model is loaded in
+4-bit NF4 with double quantization (bf16 compute) and trained with paged AdamW 8-bit.
+
+| Epoch | 1 | 2 | **3** | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Train loss | 0.755 | 0.596 | **0.539** | 0.484 | 0.419 | 0.343 | 0.265 | 0.200 | 0.157 | 0.137 |
+| Validation loss | 0.670 | 0.606 | **0.603** | 0.617 | 0.634 | 0.693 | 0.808 | 0.973 | 1.108 | 1.179 |
+
+### LoRA vs QLoRA
+
+| | LoRA | QLoRA |
+| --- | --- | --- |
+| Base model during training | bf16 | 4-bit NF4 + double quantization |
+| Optimizer | AdamW | paged AdamW 8-bit |
+| Training time (10 epochs) | **1 h 39 min** | 2 h 28 min (+50%) |
+| Peak GPU memory | 10.3 GB | **9.6 GB** (−7%) |
+| Best validation loss | **0.597** (epoch 3) | 0.603 (epoch 3) |
+| Adapter size | 74 MB | 74 MB |
+| Hugging Face | [lora](https://huggingface.co/doughmi-ilyas/qwen2.5-1.5b-customer-support-lora) | [qlora](https://huggingface.co/doughmi-ilyas/qwen2.5-1.5b-customer-support-qlora) |
+
+![LoRA vs QLoRA loss](https://huggingface.co/doughmi-ilyas/qwen2.5-1.5b-customer-support-qlora/resolve/main/lora_vs_qlora.png)
+
+- **Quality is practically the same**: the 4-bit base costs only +0.006 validation loss.
+- **QLoRA is ~50% slower**, because the 4-bit weights are de-quantized on every forward and backward pass.
+- **The memory saving is small (−0.7 GB)** for a 1.5B model: 4-bit cuts the base weights from about
+  3.1 GB to about 1.2 GB, but with batch size 8 × 512 tokens most memory goes to activations.
+  QLoRA matters for larger models (7B+), whose bf16 weights would not fit on one consumer GPU.
+- **Both overfit after epoch 3**; each published adapter is its best checkpoint (step 3600).
 
 ### Use the model
 
@@ -164,7 +192,7 @@ print(tokenizer.decode(out[0][ids.shape[-1]:], skip_special_tokens=True))
 Serve it locally as an API:
 
 ```bash
-ADAPTER_PATH=models/lora/qwen2.5-1.5b-support uvicorn src.api.server:app --host 0.0.0.0 --port 8000
+ADAPTER_PATH=models/qlora/qwen2.5-1.5b-support uvicorn src.api.server:app --host 0.0.0.0 --port 8000
 curl -X POST localhost:8000/chat -H "Content-Type: application/json" -d '{"message": "Where is my order?"}'
 ```
 
@@ -212,7 +240,7 @@ All paths and model settings come from `src/config.py`, optionally overridden th
 - [x] Base-model baseline and generation utilities
 - [x] LoRA / QLoRA fine-tuning pipeline (`src/training`)
 - [x] LoRA adapter trained for 10 epochs and published on Hugging Face
-- [ ] QLoRA adapter (training in progress)
+- [x] QLoRA adapter trained for 10 epochs, published and compared with LoRA
 - [ ] Adapter evaluation against the base model (BLEU, ROUGE, BERTScore, human review)
 - [x] FastAPI service (`src/api`)
 - [ ] vLLM serving and Streamlit demo UI (`app`)
