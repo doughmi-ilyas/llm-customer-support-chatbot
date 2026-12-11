@@ -2,6 +2,10 @@
 #   API:  http://localhost:8000  (docs at /docs)
 #   UI:   http://localhost:8501
 # Needs the NVIDIA Container Toolkit. Override ADAPTER_PATH to serve another adapter.
+#
+# Add the vLLM server (base model + LoRA + QLoRA adapters, OpenAI API on :8001):
+#   docker compose --profile vllm up --build
+# Run it alone on a GPU already used by the API by lowering the memory share below.
 services:
   api:
     build:
@@ -28,10 +32,36 @@ services:
       dockerfile: docker/Dockerfile.app
     environment:
       API_URL: http://api:8000
+      VLLM_URL: http://vllm:8000
     ports:
       - "8501:8501"
     depends_on:
       - api
+
+  vllm:
+    profiles: ["vllm"]
+    image: vllm/vllm-openai:latest
+    command: >
+      --model Qwen/Qwen2.5-1.5B-Instruct
+      --enable-lora --max-lora-rank 16
+      --lora-modules
+      lora=doughmi-ilyas/qwen2.5-1.5b-customer-support-lora
+      qlora=doughmi-ilyas/qwen2.5-1.5b-customer-support-qlora
+      --max-model-len 1024
+      --gpu-memory-utilization 0.4
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    ports:
+      - "8001:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
 volumes:
   hf-cache:
