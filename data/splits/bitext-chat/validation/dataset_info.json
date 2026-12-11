@@ -1,0 +1,41 @@
+{
+  "citation": "",
+  "description": "",
+  "features": {
+    "instruction": {
+      "dtype": "large_string",
+      "_type": "Value"
+    },
+    "response": {
+      "dtype": "large_string",
+      "_type": "Value"
+    },
+    "category": {
+      "dtype": "large_string",
+      "_type": "Value"
+    },
+    "intent": {
+      "dtype": "large_string",
+      "_type": "Value"
+    },
+    "flags": {
+      "dtype": "large_string",
+      "_type": "Value"
+    },
+    "messages": {
+      "feature": {
+        "role": {
+          "dtype": "string",
+          "_type": "Value"
+        },
+        "content": {
+          "dtype": "string",
+          "_type": "Value"
+        }
+      },
+      "_type": "List"
+    }
+  },
+  "homepage": "",
+  "license": ""
+}
