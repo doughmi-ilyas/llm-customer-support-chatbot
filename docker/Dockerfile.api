@@ -1,0 +1,15 @@
+FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+
+WORKDIR /app
+COPY requirements-serve.txt .
+RUN pip install --no-cache-dir -r requirements-serve.txt \
+    && pip uninstall -y torchvision torchaudio || true
+
+COPY src ./src
+
+ENV HF_HOME=/cache/huggingface \
+    ADAPTER_PATH=doughmi-ilyas/qwen2.5-1.5b-customer-support-qlora
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=120s \
+    CMD python -c "import urllib.request as u; u.urlopen('http://localhost:8000/health')" || exit 1
+CMD ["uvicorn", "src.api.server:app", "--host", "0.0.0.0", "--port", "8000"]
