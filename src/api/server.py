@@ -7,6 +7,7 @@ Run:
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -14,7 +15,6 @@ from pydantic import BaseModel
 from src.config import MODEL_NAME
 from src.inference.generate import SupportGenerator
 
-app = FastAPI(title="Customer Support Chatbot")
 _generator: SupportGenerator | None = None
 
 
@@ -29,7 +29,6 @@ class ChatResponse(BaseModel):
     latency_s: float
 
 
-@app.on_event("startup")
 def load_model() -> None:
     global _generator
     _generator = SupportGenerator.from_pretrained(os.getenv("MODEL_NAME", MODEL_NAME))
@@ -39,6 +38,15 @@ def load_model() -> None:
 
         _generator.model = PeftModel.from_pretrained(_generator.model, adapter).merge_and_unload()
         _generator.model.eval()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    load_model()
+    yield
+
+
+app = FastAPI(title="Customer Support Chatbot", lifespan=lifespan)
 
 
 @app.get("/health")
