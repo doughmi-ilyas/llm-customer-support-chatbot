@@ -298,7 +298,6 @@ All paths and model settings come from `src/config.py`, optionally overridden th
 - [x] LoRA adapter trained for 10 epochs and published on Hugging Face
 - [x] QLoRA adapter trained for 10 epochs, published and compared with LoRA
 - [x] Evaluation tooling: base vs LoRA vs QLoRA (BLEU, ROUGE, BERTScore, human review sheet)
-- [ ] Run the evaluation and publish the numbers
 - [x] FastAPI service (`src/api`)
 - [x] Streamlit demo UI (`app`)
 - [x] vLLM serving (base + both adapters)
